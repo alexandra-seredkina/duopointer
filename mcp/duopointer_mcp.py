@@ -21,7 +21,9 @@ from typing import Any
 PROTOCOL_VERSION = "2024-11-05"
 SERVER_NAME = "duopointer-mcp"
 SERVER_VERSION = "0.1.0"
-DEFAULT_SOCKET_PATH = "/tmp/duopointer-gateway.sock"
+DEFAULT_SOCKET_PATH = (
+    "tcp://127.0.0.1:17420" if sys.platform == "win32" else "/tmp/duopointer-gateway.sock"
+)
 SOCKET_TIMEOUT_SECS = 5.0
 
 SAFETY_RULE = (
@@ -318,19 +320,43 @@ class GatewayError(RuntimeError):
 
 
 class GatewayClient:
-    """Line-delimited JSON client for DuoPointer's Unix domain socket gateway."""
+    """Line-delimited JSON client for DuoPointer's Unix domain or loopback TCP gateway."""
 
     def __init__(self, socket_path: str, timeout: float = SOCKET_TIMEOUT_SECS) -> None:
         self.socket_path = socket_path
         self.timeout = timeout
 
+    def _open_socket(self) -> socket.socket:
+        if self.socket_path.startswith("tcp://"):
+            addr = self.socket_path[len("tcp://") :]
+            host, sep, port_str = addr.rpartition(":")
+            if not sep or not host:
+                raise GatewayError(f"Invalid TCP gateway address: {self.socket_path!r}")
+            try:
+                port = int(port_str)
+            except ValueError as exc:
+                raise GatewayError(f"Invalid TCP port in {self.socket_path!r}") from exc
+            sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            sock.settimeout(self.timeout)
+            sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+            sock.connect((host, port))
+            return sock
+        if not hasattr(socket, "AF_UNIX"):
+            raise GatewayError(
+                f"Cannot connect to DuoPointer gateway at {self.socket_path}: "
+                "Unix domain sockets are unavailable on this Python/Windows build; "
+                "use a tcp://host:port endpoint (e.g. tcp://127.0.0.1:17420)."
+            )
+        sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        sock.settimeout(self.timeout)
+        sock.connect(self.socket_path)
+        return sock
+
     def send_commands(self, payloads: list[dict[str, Any]], delays: list[float] | None = None) -> list[dict[str, Any]]:
         """Send one or more JSON commands over a single socket connection."""
         replies: list[dict[str, Any]] = []
         try:
-            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
-                sock.settimeout(self.timeout)
-                sock.connect(self.socket_path)
+            with self._open_socket() as sock:
                 reader = sock.makefile("r", encoding="utf-8")
                 for idx, payload in enumerate(payloads):
                     line = json.dumps(payload, separators=(",", ":")) + "\n"
@@ -685,7 +711,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--socket",
         default=os.environ.get("DUOPOINTER_SOCKET", DEFAULT_SOCKET_PATH),
-        help=f"Path to DuoPointer Agent Input Gateway Unix socket (default: {DEFAULT_SOCKET_PATH}).",
+        help=(
+            "DuoPointer Agent Input Gateway endpoint: Unix socket path on Linux or "
+            f"tcp://host:port on Windows (default: {DEFAULT_SOCKET_PATH})."
+        ),
     )
     args = parser.parse_args(argv)
     server = DuoPointerMCPServer(GatewayClient(args.socket))

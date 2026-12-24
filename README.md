@@ -66,6 +66,7 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for the full design.
 | **Chromium** | Issue Tracker / Gerrit (`ozone/wayland`) | `WaylandConnection::seats_` + per-seat focus + Blink `PointerEventFactory` | **Triaged (`Available`, `Linux-Wayland`)** ([Issue 600090913](https://issues.chromium.org/issues/600090913)) |
 | **Hyprland** | `hyprpm` Plugin | Native C++23 multi-cursor plugin + Agent Input Gateway (`hyprland-plugin/`) | **Ready** ([hyprland-plugin/README.md](hyprland-plugin/README.md)) |
 | **XFCE / X11 & Linux WMs** | X11 MPX + WM Roadmap | 1-command X11 MPX CLI (`tools/xfce-mpx/`) + Sway/KWin/Mutter matrix | **Ready** ([docs/wm-matrix.md](docs/wm-matrix.md)) |
+| **Windows 10 / 11** | Win32 `InjectTouchInput` + Layered HUD | Native Rust multi-pointer backend (`windows/`) + TCP Agent Gateway (`mcp/`) | **Ready** ([windows/README.md](windows/README.md)) |
 
 ---
 
@@ -97,6 +98,7 @@ python3 ../tools/record_browser_demo.py
 * [hyprland-plugin/README.md](hyprland-plugin/README.md) — Native C++23 Hyprland multi-cursor plugin (`hyprpm.toml` + Agent Input Gateway)
 * [tools/xfce-mpx/README.md](tools/xfce-mpx/README.md) — Safe 1-command X11 MPX dual-cursor CLI for XFCE / Xorg desktops
 * [mcp/README.md](mcp/README.md) & [tools/install-local.sh](tools/install-local.sh) — Opt-in stdio MCP server (`duopointer_mcp.py`) and non-invasive `~/.local/bin` installer
+* [windows/README.md](windows/README.md) & [tools/windows_demo.py](tools/windows_demo.py) — Native Windows 10/11 multi-pointer backend (`InjectTouchInput` + click-through Win32 HUD + TCP gateway)
 * [toolkits/gtk4-multiseat-audit.md](toolkits/gtk4-multiseat-audit.md) — GTK 4 `gdk/wayland/` multi-seat audit
 * [toolkits/qt6-multiseat-audit.md](toolkits/qt6-multiseat-audit.md) & [toolkits/verify-qt6-patch.sh](toolkits/verify-qt6-patch.sh) — Qt 6 `qtbase` Wayland audit & Docker build verifier
 * [browser/browser-wayland-audit.md](browser/browser-wayland-audit.md) — Firefox & Chromium Wayland multi-seat audit

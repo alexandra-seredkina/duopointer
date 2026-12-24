@@ -39,15 +39,23 @@ EXPECTED_TOOLS = [
 
 
 class MockGatewayServer:
-    """Minimal Unix domain socket mock matching compositor/src/gateway.rs."""
+    """Minimal mock matching compositor/src/gateway.rs (AF_UNIX on Linux, loopback TCP on Windows)."""
 
-    def __init__(self, socket_path: str) -> None:
-        self.socket_path = socket_path
+    def __init__(self, socket_path: str | None) -> None:
         self.received: list[dict[str, Any]] = []
         self._lock = threading.Lock()
         self._stop = threading.Event()
-        self._sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        self._sock.bind(socket_path)
+        if socket_path is not None and hasattr(socket, "AF_UNIX"):
+            self.socket_path = socket_path
+            self._is_unix = True
+            self._sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            self._sock.bind(socket_path)
+        else:
+            self._is_unix = False
+            self._sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            self._sock.bind(("127.0.0.1", 0))
+            port = self._sock.getsockname()[1]
+            self.socket_path = f"tcp://127.0.0.1:{port}"
         self._sock.listen(8)
         self._sock.settimeout(0.1)
         self._thread = threading.Thread(target=self._serve, daemon=True)
@@ -87,15 +95,16 @@ class MockGatewayServer:
         except OSError:
             pass
         self._thread.join(timeout=2.0)
-        if os.path.exists(self.socket_path):
+        if self._is_unix and os.path.exists(self.socket_path):
             os.unlink(self.socket_path)
 
 
 class TestDuoPointerMCP(unittest.TestCase):
     def setUp(self) -> None:
         self.tmpdir = tempfile.TemporaryDirectory(prefix="duopointer-mcp-test-")
-        self.sock_path = os.path.join(self.tmpdir.name, "gateway.sock")
-        self.mock_gateway = MockGatewayServer(self.sock_path)
+        unix_path = os.path.join(self.tmpdir.name, "gateway.sock") if hasattr(socket, "AF_UNIX") else None
+        self.mock_gateway = MockGatewayServer(unix_path)
+        self.sock_path = self.mock_gateway.socket_path
 
     def tearDown(self) -> None:
         self.mock_gateway.close()
@@ -335,6 +344,54 @@ class TestDuoPointerMCP(unittest.TestCase):
         assert resp is not None
         self.assertTrue(resp["result"]["isError"])
         self.assertIn("Cannot connect to DuoPointer gateway", resp["result"]["content"][0]["text"])
+
+    def test_tcp_loopback_gateway_transport(self) -> None:
+        received: list[dict[str, Any]] = []
+        srv_sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        srv_sock.bind(("127.0.0.1", 0))
+        port = srv_sock.getsockname()[1]
+        srv_sock.listen(4)
+        srv_sock.settimeout(2.0)
+
+        def accept_one() -> None:
+            try:
+                conn, _ = srv_sock.accept()
+                with conn:
+                    reader = conn.makefile("r", encoding="utf-8")
+                    for line in reader:
+                        line = line.strip()
+                        if not line:
+                            continue
+                        received.append(json.loads(line))
+                        conn.sendall(b'{"ok":true,"message":"accepted"}\n')
+            finally:
+                srv_sock.close()
+
+        t = threading.Thread(target=accept_one, daemon=True)
+        t.start()
+        try:
+            server = duopointer_mcp.DuoPointerMCPServer(
+                duopointer_mcp.GatewayClient(f"tcp://127.0.0.1:{port}")
+            )
+            resp = server.handle_request(
+                {
+                    "jsonrpc": "2.0",
+                    "id": 101,
+                    "method": "tools/call",
+                    "params": {
+                        "name": "duopointer_spawn_agent",
+                        "arguments": {"id": 1, "name": "AI 01", "color": "#22c55e", "x": 150, "y": 250},
+                    },
+                }
+            )
+            assert resp is not None
+            self.assertFalse(resp["result"]["isError"])
+            t.join(timeout=2.0)
+            self.assertEqual(len(received), 1)
+            self.assertEqual(received[0]["cmd"], "create_agent")
+            self.assertEqual(received[0]["id"], 1)
+        finally:
+            t.join(timeout=2.0)
 
 
 if __name__ == "__main__":

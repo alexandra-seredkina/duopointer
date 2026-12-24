@@ -1,10 +1,10 @@
 # DuoPointer MCP Server
 
-A lightweight, zero-dependency Python 3 [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) server (`duopointer_mcp.py`) that bridges MCP clients to the DuoPointer Wayland compositor's **Agent Input Gateway** (`/tmp/duopointer-gateway.sock`).
+A lightweight, zero-dependency Python 3 [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) server (`duopointer_mcp.py`) that bridges MCP clients to the DuoPointer **Agent Input Gateway** (`/tmp/duopointer-gateway.sock` on Linux or `tcp://127.0.0.1:17420` on Windows).
 
 - **Protocol:** MCP over stdio (newline-delimited JSON-RPC 2.0)
 - **Dependencies:** Python 3.10+ standard library only (no `pip install` required)
-- **Gateway Socket:** `/tmp/duopointer-gateway.sock` by default (override with `--socket <path>` or `DUOPOINTER_SOCKET`)
+- **Gateway Transport:** Unix domain socket `/tmp/duopointer-gateway.sock` by default on Linux, or loopback TCP `tcp://127.0.0.1:17420` by default on Windows (override with `--socket <path|tcp://host:port>` or `DUOPOINTER_SOCKET`)
 
 ## Safety & Explicit Opt-In Policy
 
@@ -27,14 +27,22 @@ This rule is embedded in both the MCP `initialize` server `instructions` and eve
 
 ## Usage
 
-### 1. Start the DuoPointer Compositor
+### 1. Start the DuoPointer Backend
 
+**Linux (Wayland compositor):**
 ```bash
 # If installed locally via tools/install-local.sh:
 duopointer
 
 # Or directly from the repository:
 cd compositor && cargo run --release
+```
+
+**Windows 10/11 (`windows/` native backend):**
+```powershell
+cd windows
+cargo run --release
+# Listens on tcp://127.0.0.1:17420
 ```
 
 ### 2. Configure Your MCP Client
